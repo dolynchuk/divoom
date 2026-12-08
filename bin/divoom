@@ -1,0 +1,51 @@
+#!/bin/sh
+# Controls the Timebox Evo through the Divoom Control app's local API.
+API=http://127.0.0.1:7357
+if ! curl -s -m 1 "$API/status" >/dev/null 2>&1; then
+  open -g -a "Divoom Control" && sleep 2
+fi
+call() { curl -s -m 10 -G "$API/$1" "$@"; }
+cmd=$1; shift 2>/dev/null
+case "$cmd" in
+  status|connect|disconnect|cloud|animation|synctime) curl -s -m 10 "$API/$cmd" ;;
+  address) call address --data-urlencode "v=$1" ;;
+  forget) curl -s -m 10 "$API/forget" ;;
+  brightness|bright) call brightness --data-urlencode "v=$1" ;;
+  volume|vol) call volume --data-urlencode "v=$1" ;;
+  off) call brightness --data-urlencode "v=0" ;;
+  clock) call clock --data-urlencode "style=${1:-0}" --data-urlencode "color=${2:-ffffff}" ;;
+  light) call light --data-urlencode "color=${1:-ffffff}" --data-urlencode "mode=${2:-0}" ;;
+  effects|fx) call effects --data-urlencode "type=${1:-0}" ;;
+  visualizer|eq) call visualizer --data-urlencode "type=${1:-0}" ;;
+  score) call score --data-urlencode "red=${1:-0}" --data-urlencode "blue=${2:-0}" ;;
+  image|img) call image --data-urlencode "path=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")" ;;
+  fill) call fill --data-urlencode "color=${1:-000000}" ;;
+  text) call text --data-urlencode "text=$1" --data-urlencode "color=${2:-ffc850}" ;;
+  claude) call claude --data-urlencode "state=$1" ;;
+  youtube|yt) curl -s -m 60 -G "$API/youtube" --data-urlencode "url=$1" --data-urlencode "sound=${2:-0}" ${3:+--data-urlencode "volume=$3"} --data-urlencode "loop=1" ;;
+  videovolume) call video_volume --data-urlencode "v=$1" ;;
+  talk) curl -s -m 10 "$API/talk" ;;
+  ask) call ask --data-urlencode "q=$1" ;;
+  mascot) curl -s -m 10 "$API/mascot" ;;
+  play) curl -s -m 30 -X POST --data-binary @"$1" -H 'Content-Type: application/json' "$API/sequence" ;;
+  raw) call raw --data-urlencode "hex=$1" ;;
+  *) cat <<USAGE
+usage: divoom <command> [args]
+  status | connect | disconnect | synctime
+  address <aa-bb-cc-dd-ee-ff>   forget (search again on next connect)
+  brightness <0-100>        off
+  volume <0-15>
+  clock [style 0-5] [rrggbb]
+  light [rrggbb] [mode 0-4]
+  effects <0-15>            visualizer <0-11>
+  score <red> <blue>        cloud | animation
+  image <file>              fill <rrggbb>
+  text "<message>" [rrggbb]
+  claude working|waiting|done|idle
+  youtube <url> [1 for sound] [volume 0-100]
+  mascot                    (the built-in Claude mascot show)
+  play <sequence.json>      (same JSON as the show_sequence MCP tool)
+  raw <hex payload>
+USAGE
+  ;;
+esac

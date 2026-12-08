@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleIdentifier</key><string>local.divoom.control</string>
+<key>CFBundleName</key><string>Divoom Control</string>
+<key>CFBundleDisplayName</key><string>Divoom Control</string>
+<key>CFBundleExecutable</key><string>DivoomControl</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleVersion</key><string>1</string>
+<key>CFBundleShortVersionString</key><string>1.0</string>
+<key>LSMinimumSystemVersion</key><string>26.0</string>
+<key>NSMicrophoneUsageDescription</key><string>Divoom Control listens on the Timebox microphone so you can talk to the Claude mascot.</string>
+<key>NSSpeechRecognitionUsageDescription</key><string>Divoom Control turns what you say into text on this Mac so the Claude mascot can answer.</string>
+<key>NSAudioCaptureUsageDescription</key><string>Divoom Control listens to the Spotify app to find the beats for your show. The sound is analysed live and never recorded.</string>
+<key>NSAppleEventsUsageDescription</key><string>Divoom Control shows what Spotify plays and lets you skip or pause from the app.</string>
+<key>NSBluetoothAlwaysUsageDescription</key><string>Divoom Control talks to your Timebox Evo over Bluetooth.</string>
+</dict></plist>
