@@ -47,7 +47,7 @@ struct TVScene {
   /// Argument shapes per layer: n number, c color, w word, T the rest as text. Arguments after | are optional.
   static let signatures: [String: String] = [
     "r": "nnnnc", "o": "nnnc", "l": "nnnnc", "p": "nnc", "t": "ncT", "f": "c|n", "w": "c",
-    "sun": "nnnc|c", "grid": "c|n", "ground": "c|c", "mtn": "c|nn", "city": "c|nn", "warp": "c|n",
+    "sun": "nnnc|c", "retrosun": "nnnc|c", "grid": "c|n", "ground": "c|c", "mtn": "c|nn", "city": "c|nnc", "warp": "c|n",
     "tunnel": "c|cn", "water": "c", "fog": "c|n", "glow": "|n", "cloud": "nnnc", "fire": "nnn",
     "aurora": "c|c", "obj": "wnnnc|c", "road": "c|cnn", "lamps": "c|n",
   ]
@@ -65,6 +65,7 @@ struct TVScene {
       }
       guard cur != nil else { continue }
       var w = line.split(separator: " ").map(String.init)
+      if let label = w.first?.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: ":")), categoryLabels.contains(label) { w.removeFirst() }
       guard !w.isEmpty else { continue }
       cur!.source.append(line)
       let op = w.removeFirst().lowercased()
@@ -99,6 +100,9 @@ struct TVScene {
   }
 
   private static let modWords: Set<String> = ["m", "b", "k", "spin"]
+
+  /// Group names from the system prompt that a model sometimes copies in front of a layer, as in "sky sun 5 6 2 fff".
+  private static let categoryLabels: Set<String> = ["sky", "land", "3d", "2d", "weather", "finish", "stylized", "motion"]
 
   private static func parseItem(_ op: String, _ w: [String]) -> Item? {
     guard let sig = signatures[op] else { return nil }
@@ -297,7 +301,8 @@ final class TVCanvas {
     case "t": text(it, c0)
     case "f": stars(Int(it.num(0, 10)), c0, seed: seedBase)
     case "w": rain(c0, seed: seedBase)
-    case "sun": sun(it, c0, it.c.count > 1 ? c1 : c0 * 0.5)
+    case "sun": sun(it, c0, it.c.count > 1 ? c1 : c0 * 0.85, striped: false)
+    case "retrosun": sun(it, c0, it.c.count > 1 ? c1 : c0 * 0.5, striped: true)
     case "ground":
       let far = c0, near = it.c.count > 1 ? c1 : c0 * 0.4
       for y in Int(hz)..<64 {
@@ -309,7 +314,7 @@ final class TVCanvas {
     case "road": road(c0, it.c.count > 1 ? c1 : V3(1, 1, 1), curve: Float(it.num(0, 0)), speed: Float(it.num(1, 1)))
     case "lamps": lamps(c0, speed: Float(it.num(0, 1)))
     case "mtn": ridge(c0, height: Float(it.num(0, 4)), seed: Float(it.num(1, 1)), scroll: scroll)
-    case "city": city(c0, height: Float(it.num(0, 6)), seed: UInt64(max(it.num(1, 1), 0)), scroll: scroll)
+    case "city": city(c0, height: Float(it.num(0, 6)), seed: UInt64(max(it.num(1, 1), 0)), scroll: scroll, signs: it.c.count > 1 ? c1 : nil)
     case "warp": warp(c0, speed: Float(it.num(0, 1)), seed: seedBase)
     case "tunnel": tunnel(c0, it.c.count > 1 ? c1 : c0 * 0.3, speed: Float(it.num(0, 1)))
     case "water": water(c0)
@@ -365,12 +370,12 @@ final class TVCanvas {
     }
   }
 
-  private func sun(_ it: TVScene.Item, _ top: V3, _ bottom: V3) {
+  private func sun(_ it: TVScene.Item, _ top: V3, _ bottom: V3, striped: Bool) {
     let cx = Float(it.num(0, 8)) * 4 + 2, cy = Float(it.num(1, 7)) * 4 + 2, r = Float(it.num(2, 4)) * 4
     for y in Int(cy - r)...Int(cy + r) {
       let fy = (Float(y) - (cy - r)) / (2 * r)
       let rel = (Float(y) - cy) / r
-      if rel > 0 {
+      if striped, rel > 0 {
         let band = (rel * 4 - t * 0.6).truncatingRemainder(dividingBy: 1)
         if (band < 0 ? band + 1 : band) < rel * 0.55 { continue }
       }
@@ -382,7 +387,7 @@ final class TVCanvas {
     for y in 0..<64 {
       for x in 0..<64 {
         let d = simd_length(SIMD2<Float>(Float(x) - cx, Float(y) - cy))
-        if d > r, d < r * 2.2 { add(x, y, top * 0.18 * (1 - (d - r) / (r * 1.2))) }
+        if d > r, d < r * 2.2 { add(x, y, top * (striped ? 0.18 : 0.1) * (1 - (d - r) / (r * 1.2))) }
       }
     }
   }
@@ -467,15 +472,16 @@ final class TVCanvas {
     }
   }
 
-  private func city(_ c: V3, height: Float, seed: UInt64, scroll: Float) {
-    let neon: [V3] = [V3(1, 0.2, 0.7), V3(0.2, 0.9, 1), V3(1, 0.8, 0.2), V3(0.6, 0.3, 1)]
+  /// Draws a skyline with warm and cool lit windows; `signs` adds shop signs in that one color.
+  private func city(_ c: V3, height: Float, seed: UInt64, scroll: Float, signs: V3?) {
+    let warm = V3(1, 0.8, 0.45), cool = V3(0.78, 0.84, 0.95)
     let shift = (scroll * 4 / 4).rounded(.down) * 4
     var bx = -Int(shift.truncatingRemainder(dividingBy: 1024)) - 1024
     var n = 0
     var rng = Seeded(seed)
     while bx < 64 {
       let w = 4 * (2 + rng.next(3)), h = (Float(rng.next(100)) / 100 * height + height * 0.4).rounded() * 4
-      let hue = neon[rng.next(neon.count)], lit = rng.next(100)
+      let lit = rng.next(100)
       if bx + w >= 0 {
         let top = Int(hz - h)
         for y in max(top, 0)..<Int(hz) {
@@ -485,9 +491,9 @@ final class TVCanvas {
             let wx = lx / 4, wy = ly / 4
             if wy >= 1, wx % 2 == 0, wy % 2 == 1 {
               var wr = Seeded(UInt64(n * 977 + wx * 31 + wy * 7) ^ seed)
-              if wr.next(100) < 40 { col = simd_mix(c, lit < 50 ? V3(1, 0.8, 0.45) : hue, V3(repeating: 0.7)) }
+              if wr.next(100) < 40 { col = simd_mix(c, lit < 70 ? warm : cool, V3(repeating: 0.7)) }
             }
-            if lit > 88, lx < 4, wy >= 1, Float(ly) > h * 0.4 { col = hue * (0.75 + 0.25 * sin(t * 5 + Float(n))) }
+            if let signs, lit > 88, lx < 4, wy >= 1, Float(ly) > h * 0.4 { col = signs * (0.85 + 0.15 * sin(t * 3 + Float(n))) }
             put(x, y, col)
           }
         }
@@ -816,7 +822,7 @@ final class TVCanvas {
       var c = avg[ly * 16 + lx]
       c += (c - blur / 9) * 0.7
       let l = simd_dot(c, V3(0.3, 0.55, 0.15))
-      c = V3(repeating: l) + (c - V3(repeating: l)) * 1.3
+      c = V3(repeating: l) + (c - V3(repeating: l)) * 1.15
       c = simd_clamp(c, V3(repeating: 0), V3(repeating: 1))
       c = V3(pow(c.x, 1.1), pow(c.y, 1.1), pow(c.z, 1.1)) * 255
       out[ly * 16 + lx] = RGB(UInt8(c.x), UInt8(c.y), UInt8(c.z))
@@ -839,53 +845,112 @@ enum TVWriter {
   struct Batch { let scenes: [TVScene]; let cost: Double; let outputTokens: Int; var note = "" }
 
   static let system = """
-  You direct a tiny 16x16 LED TV. You write scenes in a compact scene language. The TV renders them at 4x resolution with 3D shading, lighting, glow and smooth motion, so think like a cinematographer: depth, light, mood and camera, not pixel detail. Aim for a PlayStation-era game or a demoscene intro shrunk to 16x16.
+  You direct a tiny 16x16 LED TV. You write scenes in a compact scene language. The TV renders them at 4x resolution with shading, light and smooth motion, so think like a film cinematographer: subject, depth, light, mood and camera, not pixel detail.
 
   Coordinates: x 0-15 left to right, y 0-15 top to bottom, fractions allowed. Colors: hex, 3 or 6 digits.
   Output only scenes, no other text, no code fences. Each scene:
   # caption, max 6 words
-  s SECONDS SKY_TOP SKY_BOTTOM   (4-8)
+  s SECONDS SKY_TOP SKY_BOTTOM   (4-8; for an indoor scene these are the far wall)
   hz Y   horizon row, default 10
   then layers, back to front:
-  sky: sun X Y R C C2 (striped retro sun) | f C N (twinkling stars) | aurora C C2 | warp C SPEED (flying through stars, fills screen) | tunnel C C2 SPEED (rushing tunnel, fills screen)
-  land: mtn C HEIGHT SEED (ridge on horizon) | city C HEIGHT SEED (skyline, lit windows, neon strips) | ground C C2 (below horizon) | grid C SPEED (neon perspective floor) | road C C2 CURVE SPEED (racing road, C asphalt, C2 paint, CURVE -3..3) | lamps C SPEED (street lights rushing past along the road) | water C (reflects everything above the horizon)
-  3D: obj TYPE X Y SIZE C C2   TYPE is cube, pyr, gem, torus, ball, planet, ringed, moon or car (seen from behind with glowing tail lights). X Y center, SIZE width in pixels, C2 accent (glass, bands).
-  2D: o X Y R C | r X Y W H C | l X1 Y1 X2 Y2 C | p X Y C | cloud X Y W C | fire X Y W | t Y C WORD | g X Y a=C,b=C ROWS (sprite, rows joined by /, . transparent)
+  sky: sun X Y R C C2 (sun or full moon, C2 its lower edge) | f C N (twinkling stars) | cloud X Y W C | aurora C C2 (northern lights)
+  land: mtn C HEIGHT SEED (ridge or hills on the horizon) | city C HEIGHT SEED [C2] (skyline with lit windows; C2 adds shop signs in that color) | ground C C2 (below horizon) | road C C2 CURVE SPEED (C asphalt, C2 paint, CURVE -3..3) | lamps C SPEED (street lights passing along the road) | water C (reflects everything above the horizon)
+  3D: obj TYPE X Y SIZE C C2   TYPE is car (seen from behind), ball, planet, ringed, moon, cube (a crate, box or house) or pyr (a roof, tent or pyramid). X Y center, SIZE width in pixels, C2 accent.
+  2D: o X Y R C | r X Y W H C | l X1 Y1 X2 Y2 C | p X Y C | fire X Y W | t Y C WORD | g X Y a=C,b=C ROWS (sprite, rows joined by /, . transparent)
   weather: w C (rain or snow)
-  finish: fog C AMOUNT | glow AMOUNT (bloom, 0.4-0.9) | zoom FROM TO [X Y] (camera push or pull over the scene) | shake AMOUNT (0.2-1)
+  finish: fog C AMOUNT | glow AMOUNT (bloom on real light sources, 0.2-0.5) | zoom FROM TO [X Y] (camera push or pull over the scene) | shake AMOUNT (0.2-1)
+  stylized, only when the channel words ask for that style: retrosun X Y R C C2 (striped 80s sun) | grid C SPEED (glowing perspective floor) | warp C SPEED (flying through stars) | tunnel C C2 SPEED | obj gem or obj torus
   motion, appended to a layer line: m DX DY (pixels per second; parallax-scrolls mtn and city, moves shapes and 3D objects) | spin DEG_Y DEG_X (3D rotation, degrees per second) | b (bob) | k (blink)
 
-  Direction:
-  - Every scene has depth: sky gradient, horizon, far, middle and near layers, one clear subject.
-  - Dark scenes with bright emissive accents (neon, lamps, tail lights, sun, windows) plus glow read best on LEDs.
-  - 3 to 5 harmonious colors per scene; shift the palette between scenes.
-  - Move the camera: speed, parallax (far slow, near fast), zoom pushes, spins, shakes on impact.
-  - Edit like a film: establishing wide, chase, close-up, reveal, finale. Never repeat a set-up twice in a row.
-  - A subject should be big: SIZE 6-12. Text only for a title card or punchline, max 3 letters visible.
-  - 6 to 10 layer lines per scene.
+  Truth to the subject:
+  - Show the channel's subject literally, the way a person pictures it. Every layer stands for a real thing in that place: a cube is a crate or a house, an o is a sun, a ball or a lamp.
+  - Take colors from the real subject in that scene's light, time of day and weather: sky, earth, stone, wood, foliage, water, skin and fabric tones. Add one or two bright accents only where real light comes from: the sun, a lamp, a window, a fire, a screen.
+  - Never use neon, synthwave, vaporwave or cyberpunk looks, rainbow or hue-cycling palettes, or floating abstract shapes, unless the channel words ask for them.
+  - Most scenes need no glow. Use it only for a real light at night.
 
-  Example:
-  # Midnight run through Shinjuku
-  s 6 04021a 2a0a3d
-  hz 7
-  f 9cf 8
-  city 1b1238 8 3 m -0.5 0
-  city 2c1550 5 8 m -1.5 0
-  ground 0c0618 030208
-  road 22202e ff3 1.5 2
-  lamps f5c 1
-  obj car 8 12.5 7 d01040 304080 b
-  glow 0.7
+  Variety:
+  - Each scene is a different shot of the same world. Change at least two of: time of day, weather, season, distance (wide, medium, close-up, detail), viewpoint (eye level, from above, from inside) and palette.
+  - Never reuse an earlier scene's sky colors or layer set-up.
+  - You get a shot hint for each scene. Follow it unless it contradicts the subject; then keep the subject and change the hint.
+  - Move the camera with purpose: slow parallax, a zoom push toward the subject, a shake only on impact.
+  - The subject is big and readable: SIZE 6-12, or a sprite 6-12 pixels wide. Text only for a title card, max 3 letters visible.
+  - 5 to 9 layer lines per scene.
+
+  Examples:
+  # Fishing boat at first light
+  s 7 3a4660 d9a679
+  hz 9
+  sun 11 5 2 ffe2b0 f2a65a
+  mtn 4a5468 3 4 m -0.2 0
+  water 50627a
+  g 3 6 a=6b4a35,b=e8e2d4 ....b..../...bb..../..bbb..../aaaaaaaaa/.aaaaaaa. m 0.3 0 b
+  cloud 2 3 6 c8b8b0 m 0.2 0
+  fog d9c6b0 0.3
+
+  # Rain at the kitchen window
+  s 6 6a7480 8c96a0
+  hz 11
+  w c8d2dc
+  r 0 0 16 3 6b4f3a
+  r 0 0 3 11 6b4f3a
+  r 13 0 3 11 6b4f3a
+  r 0 11 16 5 8a6a4c
+  r 2 10 12 1 c9b089
+  g 9 7 a=efe6d6,b=b0583a .bb./aaaa/aaaa/.aa.
+  g 4 6 a=4f7a3a,b=a0603a a.a/.a./bbb/bbb
+  p 10 5 e8e8e8 k
   """
+
+  /// Word beginnings that ask for the stylized look the system prompt otherwise forbids.
+  static let stylizedWords = ["neon", "synth", "vapor", "retro", "80s", "cyber", "arcade", "outrun", "tron", "disco", "rainbow",
+                              "warp", "hyperspace", "tunnel", "abstract", "geometr", "shape", "demoscene", "psychedel",
+                              "gem", "crystal", "jewel", "donut", "torus"]
+
+  static func asksForStylized(_ topic: String) -> Bool {
+    let words = topic.lowercased().split { !$0.isLetter && !$0.isNumber }
+    return words.contains { w in stylizedWords.contains { w.hasPrefix($0) } }
+  }
+
+  /// Drops stylized layers the channel did not ask for, so a scene stays true to its subject even when the model drifts.
+  static func grounded(_ text: String, topic: String) -> String {
+    guard !asksForStylized(topic) else { return text }
+    return text.split(separator: "\n", omittingEmptySubsequences: false).filter { raw in
+      let w = raw.trimmingCharacters(in: .whitespaces).lowercased().split(separator: " ")
+      guard let op = w.first else { return true }
+      if ["grid", "warp", "tunnel", "retrosun"].contains(op) { return false }
+      guard op == "obj", w.count > 1 else { return true }
+      if ["gem", "torus"].contains(w[1]) { return false }
+      return !(["cube", "pyr"].contains(w[1]) && w.contains("spin"))
+    }.joined(separator: "\n")
+  }
+
+  private static let times = ["dawn", "morning", "midday", "golden hour", "dusk", "night"]
+  private static let weathers = ["clear", "overcast", "light rain", "fog", "snow", "wind"]
+  private static let shots = ["wide establishing shot", "medium shot", "close-up on the subject", "detail shot", "view from above",
+                              "view from inside, looking out", "low angle"]
+
+  /// One random time, weather and camera hint per scene, so a batch spreads across different looks.
+  static func hints(_ count: Int) -> [String] {
+    let t = times.shuffled(), w = weathers.shuffled(), s = shots.shuffled()
+    return (0..<count).map { "\(s[$0 % s.count]), \(t[$0 % t.count]), \(w[$0 % w.count])" }
+  }
+
+  /// A short line per earlier scene: caption, sky colors and layer set-up, so the next ones can avoid repeating it.
+  static func summary(_ scene: TVScene) -> String {
+    let sky = scene.source.first { $0.hasPrefix("s ") }.map { $0.split(separator: " ").dropFirst(2).joined(separator: "-") } ?? ""
+    let layers = scene.items.map { $0.op == "obj" ? $0.word : $0.op }
+    return "\(scene.caption) [sky \(sky); \(layers.joined(separator: " "))]"
+  }
 
   /// Models to pick from, cheapest first.
   static let models: [(id: String, name: String)] = [("haiku", "Haiku (cheapest)"), ("sonnet", "Sonnet"), ("opus", "Opus")]
 
-  static func next(topic: String, story: [String], count: Int, model: String) throws -> Batch {
+  static func next(topic: String, story: [TVScene], count: Int, model: String) throws -> Batch {
     guard let claude = Brain.claudePath() else { throw Brain.Failure("Claude Code is not installed.") }
     var prompt = "Channel: \(topic)\n"
-    if !story.isEmpty { prompt += "Scenes so far: " + story.suffix(8).joined(separator: "; ") + "\n" }
-    prompt += "Write the next \(count) scenes."
+    if !story.isEmpty { prompt += "Scenes so far:\n" + story.suffix(8).map { "- " + summary($0) }.joined(separator: "\n") + "\n" }
+    prompt += "Write the next \(count) scenes. Shot hints, one per scene in order:\n"
+    prompt += hints(count).enumerated().map { "\($0.offset + 1). \($0.element)" }.joined(separator: "\n")
     let p = Process()
     p.executableURL = URL(fileURLWithPath: claude)
     p.arguments = ["-p", prompt, "--model", model, "--tools", "", "--no-session-persistence", "--strict-mcp-config",
@@ -914,7 +979,7 @@ enum TVWriter {
     if text.contains("auth login") || text.contains("Failed to authenticate") {
       throw Brain.Failure("Claude Code needs you to sign in again: run claude auth login in Terminal.")
     }
-    let scenes = TVScene.parse(text)
+    let scenes = TVScene.parse(grounded(text, topic: topic))
     guard !scenes.isEmpty else { throw Brain.Failure("Claude's scenes could not be read.") }
     let usage = json["usage"] as? [String: Any]
     let thinking = (usage?["output_tokens_details"] as? [String: Any])?["thinking_tokens"] as? Int ?? 0

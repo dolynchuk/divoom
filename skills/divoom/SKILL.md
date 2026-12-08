@@ -9,6 +9,10 @@ The Timebox Evo is a 16 × 16 RGB LED display with a speaker. The **Divoom Contr
 
 **Put real craft into what you show.** A single still image or one line of text is the minimum, not the goal. When the user asks for something to be shown, think like a pixel animator: a character that moves, blinks and reacts; a scene that builds up; text that arrives between animated beats; transitions between scenes. Aim for something a person would stop and watch.
 
+**Draw what was asked, as it really looks.** A scene of a forest at dusk is trees, a dusk sky and maybe a deer, in the colors of a real dusk. Do not add neon, synthwave or cyberpunk styling, rainbow or hue-cycling palettes, glowing grids, or floating abstract shapes unless the user asks for that style. Every pixel group stands for something in the scene.
+
+**Make each scene its own.** In a show with several scenes, change the time of day, weather, distance (wide, close-up, detail), viewpoint and palette from one scene to the next, so no two scenes look like recolors of each other.
+
 ## Tools
 
 | Goal | Tool |
@@ -57,8 +61,8 @@ A complete worked example: `examples/claude_says_hi.py` in the Divoom Control pr
 - **Life:** blink every few seconds (one 100 ms frame), bob the body 1 px while idle, let props wobble or sparkle.
 - **Weight:** crouch one frame before a jump, stretch in the air, squash on landing, add dust pixels.
 - **Readability:** silhouettes at least 2 px thick, eyes as unlit (black) pixels inside a lit body, a 1 px margin around the subject. Keep the subject in the bottom 10 rows and use the top 6 for props, bubbles, hearts and icons.
-- **Color:** black background, saturated colors, under about 8 colors. Dark and pastel tones wash out on LEDs.
-- **Text:** the default `small` size is a 5 × 7 font with lower case, about 2.5 letters on screen. `large` is double-height capitals; use it only for one or two short words. Default speed is 22 px/s: 14–18 calm, 20–26 normal, 30+ urgent. Slower than 14 feels sluggish. `rainbow` for celebrations. Place text scenes between animated beats rather than on their own.
+- **Color:** take colors from the subject in its light: sky, earth, wood, stone, foliage, skin. Under about 8 colors per scene. Very dark and very pale tones wash out on LEDs, so keep the subject clearly brighter than its background. Use a black background for characters and icons; use a real sky or wall for places.
+- **Text:** the default `small` size is a 5 × 7 font with lower case, about 2.5 letters on screen. `large` is double-height capitals; use it only for one or two short words. Default speed is 22 px/s: 14–18 calm, 20–26 normal, 30+ urgent. Slower than 14 feels sluggish. `rainbow` only when the user asks for it. Place text scenes between animated beats rather than on their own.
 - Loop shows that tell a story; end with a beat (fade out, wave goodbye) so the loop seam feels intended.
 
 ## Saved shows and music

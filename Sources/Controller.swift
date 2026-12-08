@@ -575,7 +575,7 @@ final class Controller: ObservableObject {
     guard tvOn, !tvWriting, tvScenes.count < tvMaxScenes, tvFailures < 3 else { return }
     tvWriting = true
     let channel = tvChannel, topic = tvTopic, model = tvModel
-    let story = tvScenes.map(\.caption)
+    let story = tvScenes
     let count = min(4, tvMaxScenes - tvScenes.count)
     DispatchQueue.global(qos: .userInitiated).async {
       let result = Result { try TVWriter.next(topic: topic, story: story, count: count, model: model) }
