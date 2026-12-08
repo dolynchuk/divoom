@@ -41,6 +41,7 @@ final class Server {
         let resp = "HTTP/1.1 \(code)\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: \(text.utf8.count + 1)\r\nConnection: close\r\n\r\n\(text)\n"
         c.send(content: Data(resp.utf8), completion: .contentProcessed { _ in c.cancel() })
       }
+      guard Self.isLocalClient(head) else { respond("403 Forbidden", "only local tools may use this API"); return }
       if var comps = URLComponents(string: "http://x" + target), comps.path == "/youtube" {
         comps.percentEncodedQuery = comps.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%20")
         var q: [String: String] = [:]
@@ -55,6 +56,15 @@ final class Server {
       let (code, text) = Self.route(target, body: Data(body))
       respond(code, text)
     }
+  }
+
+  /// Refuses requests from web pages: browsers send Origin or Sec-Fetch headers, and DNS rebinding sends a foreign Host.
+  private static func isLocalClient(_ head: String) -> Bool {
+    let headers = head.split(separator: "\r\n").dropFirst().map { $0.lowercased() }
+    if headers.contains(where: { $0.hasPrefix("origin:") || $0.hasPrefix("sec-fetch-") }) { return false }
+    guard let host = headers.first(where: { $0.hasPrefix("host:") })?.dropFirst(5).trimmingCharacters(in: .whitespaces) else { return true }
+    let name = host.split(separator: ":").first.map(String.init) ?? host
+    return ["127.0.0.1", "localhost"].contains(name)
   }
 
   private static func route(_ target: String, body: Data) -> (String, String) {
