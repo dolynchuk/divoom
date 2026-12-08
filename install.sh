@@ -3,7 +3,7 @@
 # MCP server, the divoom skill, and the Claude Code status hooks. Safe to run again.
 set -e
 cd "$(dirname "$0")"
-ROOT=$(pwd)
+command -v jq >/dev/null 2>&1 || { echo "install.sh needs jq to edit ~/.claude/settings.json. Install it with: brew install jq"; exit 1; }
 
 ./build.sh
 BIN="$HOME/Applications/Divoom Control.app/Contents/MacOS/DivoomControl"
