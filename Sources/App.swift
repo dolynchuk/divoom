@@ -46,7 +46,7 @@ struct DivoomApp: App {
     Window("Divoom Control", id: "main") {
       MainView().environmentObject(ctl)
     }
-    .defaultSize(width: 860, height: 600)
+    .defaultSize(width: 1000, height: 700)
 
     MenuBarExtra {
       MenuView().environmentObject(ctl)
@@ -61,37 +61,35 @@ struct DivoomApp: App {
 
 struct MainView: View {
   @EnvironmentObject var ctl: Controller
-  @State private var page: Mode? = .clock
+  @AppStorage("page") private var savedPage: Mode = .clock
+
+  private var page: Binding<Mode?> { Binding(get: { savedPage }, set: { if let m = $0 { savedPage = m } }) }
 
   var body: some View {
     NavigationSplitView {
-      List(selection: $page) {
-        Section("Display") {
-          ForEach(Mode.display) { SidebarRow(mode: $0).tag($0) }
-        }
-        Section("Library") {
-          SidebarRow(mode: .shows).tag(Mode.shows)
-          SidebarRow(mode: .tv).tag(Mode.tv)
-          SidebarRow(mode: .spotify).tag(Mode.spotify)
-        }
-        Section("Claude") {
-          SidebarRow(mode: .talk).tag(Mode.talk)
-          SidebarRow(mode: .mascot).tag(Mode.mascot)
-          SidebarRow(mode: .claude).tag(Mode.claude)
+      List(selection: page) {
+        ForEach(Mode.groups, id: \.title) { group in
+          Section(group.title) {
+            ForEach(group.modes) { SidebarRow(mode: $0).tag($0) }
+          }
         }
       }
       .safeAreaInset(edge: .bottom) { DeviceCard().padding(10) }
       .navigationSplitViewColumnWidth(min: 230, ideal: 240)
     } detail: {
       ScrollView {
-        detail(page ?? .clock)
-          .padding(28)
-          .frame(maxWidth: 720, alignment: .leading)
-          .frame(maxWidth: .infinity, alignment: .leading)
+        VStack(alignment: .leading, spacing: 20) {
+          if !ctl.connected { ConnectBanner() }
+          detail(savedPage)
+        }
+        .padding(28)
+        .frame(maxWidth: 760, alignment: .leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
       }
-      .navigationTitle("Divoom Control")
+      .navigationTitle(savedPage.title)
+      .toolbar(removing: .title)
     }
-    .frame(minWidth: 780, minHeight: 560)
+    .frame(minWidth: 900, minHeight: 600)
   }
 
   @ViewBuilder private func detail(_ mode: Mode) -> some View {
@@ -113,6 +111,32 @@ struct MainView: View {
     case .claude: ClaudePage()
     }
   }
+}
+
+/// Says plainly that the Timebox is not connected, and why nothing shows on it.
+struct ConnectBanner: View {
+  @EnvironmentObject var ctl: Controller
+  var body: some View {
+    HStack(spacing: 12) {
+      if busy {
+        ProgressView().controlSize(.small).frame(width: 24)
+      } else {
+        Image(systemName: "antenna.radiowaves.left.and.right.slash").font(.title3).foregroundStyle(.orange)
+      }
+      VStack(alignment: .leading, spacing: 2) {
+        Text(busy ? "Connecting to the Timebox…" : "Timebox not connected").font(.callout.weight(.semibold))
+        Text(busy ? "Changes show on the display once it connects." : "\(ctl.status). Turn the Timebox on and pair it in the Mac's Bluetooth settings.")
+          .font(.caption).foregroundStyle(.secondary)
+      }
+      Spacer()
+      if !busy { Button("Connect") { ctl.connect() } }
+    }
+    .padding(12)
+    .background(RoundedRectangle(cornerRadius: 10).fill(Color.orange.opacity(0.1)))
+    .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.orange.opacity(0.35)))
+  }
+
+  private var busy: Bool { ctl.status.hasSuffix("…") }
 }
 
 struct SidebarRow: View {
@@ -182,6 +206,8 @@ struct LevelSlider: View {
 struct PageHeader: View {
   @EnvironmentObject var ctl: Controller
   let mode: Mode
+  /// Hides the "Show on Timebox" button on pages whose own main button starts them.
+  var showButton = true
   var body: some View {
     HStack(alignment: .center) {
       VStack(alignment: .leading, spacing: 4) {
@@ -195,7 +221,7 @@ struct PageHeader: View {
           .foregroundStyle(.green)
           .padding(.horizontal, 12).padding(.vertical, 6)
           .background(Capsule().fill(Color.green.opacity(0.12)))
-      } else {
+      } else if showButton {
         Button { ctl.apply(mode) } label: { Label("Show on Timebox", systemImage: "play.fill") }
           .buttonStyle(.borderedProminent)
           .controlSize(.large)
@@ -255,7 +281,7 @@ struct SwatchPicker: View {
   static let presets: [RGB] = ["ffffff", "ff3b30", "ff9500", "ffcc00", "34c759", "00c7be", "32ade6", "007aff", "5856d6", "af52de", "ff2d55", "d97757"].compactMap(RGB.init(hex:))
 
   var body: some View {
-    HStack(spacing: 8) {
+    LazyVGrid(columns: [GridItem(.adaptive(minimum: 26, maximum: 26), spacing: 10)], alignment: .leading, spacing: 10) {
       ForEach(Self.presets, id: \.self) { c in
         Circle()
           .fill(Color(nsColor: c.nsColor))
@@ -268,6 +294,7 @@ struct SwatchPicker: View {
         .labelsHidden()
         .help("Custom color")
     }
+    .frame(maxWidth: 480, alignment: .leading)
     .padding(.leading, 4)
   }
 }
@@ -336,10 +363,10 @@ struct LightPage: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 24) {
       PageHeader(mode: .light)
-      HStack(spacing: 28) {
+      HStack(alignment: .center, spacing: 28) {
         Circle()
           .fill(Color(nsColor: ctl.lightColor.nsColor))
-          .frame(width: 120, height: 120)
+          .frame(width: 96, height: 96)
           .shadow(color: Color(nsColor: ctl.lightColor.nsColor).opacity(0.7), radius: 30)
         VStack(alignment: .leading, spacing: 10) {
           Text("Color").font(.headline)
@@ -837,27 +864,36 @@ struct ShowsPage: View {
 
 struct TVPage: View {
   @EnvironmentObject var ctl: Controller
+  private let ideas = ["Lighthouse in a winter storm", "Grandma's kitchen on a Sunday", "Koi pond in autumn", "Night train through the mountains", "Fox family in a meadow"]
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 20) {
-      PageHeader(mode: .tv)
-      HStack {
-        TextField("A few words, like \"cozy space cats\"", text: $ctl.tvTopic).textFieldStyle(.roundedBorder).frame(maxWidth: 380)
-          .onSubmit { ctl.startTV() }
-        if ctl.tvOn {
-          Button { ctl.startTV() } label: { Label("New channel", systemImage: "arrow.clockwise") }.disabled(ctl.tvTopic.isEmpty)
-          Button { ctl.stopTV() } label: { Label("Stop", systemImage: "stop.fill") }
-        } else {
-          Button { ctl.startTV() } label: { Label("Watch", systemImage: "play.fill") }
-            .buttonStyle(.borderedProminent).disabled(ctl.tvTopic.trimmingCharacters(in: .whitespaces).isEmpty)
+    VStack(alignment: .leading, spacing: 22) {
+      PageHeader(mode: .tv, showButton: false)
+      Section_("What should the channel show?") {
+        HStack {
+          TextField("A place, a story or a mood", text: $ctl.tvTopic)
+            .textFieldStyle(.roundedBorder)
+            .font(.title3)
+            .onSubmit { ctl.startTV() }
+          if ctl.tvOn {
+            Button { ctl.startTV() } label: { Label("Restart", systemImage: "arrow.clockwise") }.disabled(topicEmpty)
+            Button { ctl.stopTV() } label: { Label("Stop", systemImage: "stop.fill") }
+          } else {
+            Button { ctl.startTV() } label: { Label("Start channel", systemImage: "play.fill") }
+              .buttonStyle(.borderedProminent).disabled(topicEmpty)
+          }
         }
+        .controlSize(.large)
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 210), spacing: 6, alignment: .leading)], alignment: .leading, spacing: 6) {
+          ForEach(ideas, id: \.self) { idea in
+            Button(idea) { ctl.tvTopic = idea; ctl.startTV() }
+              .buttonStyle(.bordered).controlSize(.small)
+              .help("Start a channel about this")
+          }
+        }
+        Text("Scenes use the real colors of what you describe. Ask for a style by name, such as neon, synthwave or abstract, to get it.")
+          .font(.caption).foregroundStyle(.secondary)
       }
-      Picker("Model", selection: $ctl.tvModel) {
-        ForEach(TVWriter.models, id: \.id) { Text($0.name).tag($0.id) }
-      }
-      .frame(maxWidth: 260)
-      .help("Applies to the next batch of scenes. Bigger models draw better and cost more.")
-      Stepper("New scenes per channel: \(ctl.tvMaxScenes)", value: $ctl.tvMaxScenes, in: 4...200, step: 4).frame(maxWidth: 320)
       if ctl.tvOn {
         HStack(alignment: .top, spacing: 18) {
           ClipPreview(clip: ctl.tvClip).frame(width: 160, height: 160)
@@ -871,10 +907,28 @@ struct TVPage: View {
           }
         }
       }
-      Text("Claude writes each scene as a few lines of shapes and motion, and this Mac draws the frames, so a scene costs about 100 output tokens. After the set number of new scenes, the channel replays them without using more tokens.")
-        .font(.caption).foregroundStyle(.secondary)
+      Section_("Settings") {
+        Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 10) {
+          GridRow {
+            Text("Model").foregroundStyle(.secondary)
+            Picker("", selection: $ctl.tvModel) {
+              ForEach(TVWriter.models, id: \.id) { Text($0.name).tag($0.id) }
+            }
+            .labelsHidden().frame(maxWidth: 220)
+            .help("Applies to the next batch of scenes. Bigger models draw better and cost more.")
+          }
+          GridRow {
+            Text("New scenes").foregroundStyle(.secondary)
+            Stepper("\(ctl.tvMaxScenes), then replay", value: $ctl.tvMaxScenes, in: 4...200, step: 4)
+          }
+        }
+        Text("Claude writes each scene as a few lines of layers and camera moves, and this Mac draws the frames. After the set number of new scenes, the channel replays them and uses no more tokens. Scenes are saved in Saved shows.")
+          .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+      }
     }
   }
+
+  private var topicEmpty: Bool { ctl.tvTopic.trimmingCharacters(in: .whitespaces).isEmpty }
 
   private var progress: String {
     var parts: [String] = []

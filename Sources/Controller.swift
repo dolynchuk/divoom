@@ -6,7 +6,13 @@ enum Mode: String, CaseIterable, Identifiable {
   case clock, light, effects, visualizer, draw, text, video, score, gallery, shows, spotify, tv, talk, mascot, claude
   var id: String { rawValue }
 
-  static let display: [Mode] = [.clock, .light, .effects, .visualizer, .draw, .text, .video, .score, .gallery]
+  /// Sidebar groups, in order.
+  static let groups: [(title: String, modes: [Mode])] = [
+    ("Display", [.clock, .light, .text, .draw, .score]),
+    ("Animations", [.effects, .visualizer, .gallery, .video]),
+    ("Shows", [.tv, .shows, .spotify]),
+    ("Claude", [.talk, .mascot, .claude]),
+  ]
 
   var title: String {
     switch self {
@@ -18,13 +24,13 @@ enum Mode: String, CaseIterable, Identifiable {
     case .text: "Text"
     case .video: "YouTube"
     case .score: "Scoreboard"
-    case .gallery: "Gallery"
+    case .gallery: "On the device"
     case .shows: "Saved shows"
-    case .spotify: "Spotify"
-    case .tv: "TV"
+    case .spotify: "Dance to Spotify"
+    case .tv: "Scene channel"
     case .talk: "Talk to Claude"
     case .mascot: "Claude mascot"
-    case .claude: "Claude Code"
+    case .claude: "Claude Code status"
     }
   }
 
@@ -32,19 +38,19 @@ enum Mode: String, CaseIterable, Identifiable {
     switch self {
     case .clock: "Pick a clock face and color."
     case .light: "Use the display as a mood light."
-    case .effects: "Built-in animated effects."
-    case .visualizer: "Animations that react to music."
+    case .effects: "Animated effects built into the Timebox."
+    case .visualizer: "Built-in animations that move with sound."
     case .draw: "Paint 16 × 16 pixels, or drop in an image or GIF."
     case .text: "Scroll a message across the display."
     case .video: "Play a YouTube video in 16 × 16."
     case .score: "Keep score for two teams."
-    case .gallery: "Animations saved on the device."
+    case .gallery: "Animations stored on the Timebox itself."
     case .shows: "Every show sent to the display, with its music. Pick one to play it again."
-    case .tv: "Type a few words and Claude makes an endless channel about them, scene by scene."
+    case .tv: "Describe a place or a story. Claude films it as a channel of short scenes, each a different shot."
     case .spotify: "Play Spotify and let a saved show dance to it. The app listens to the Spotify app's sound on this Mac to find the beats; nothing is recorded."
     case .talk: "Speak to the mascot. Speech is recognized on this Mac; Claude answers with a mood and a few words."
     case .mascot: "A 45-second show: Claude waves, types, dances, naps, calls agents and counts today's tokens."
-    case .claude: "Show what Claude Code is doing as pixel art."
+    case .claude: "Show what Claude Code is doing, live, while the display is idle."
     }
   }
 
@@ -606,7 +612,7 @@ final class Controller: ObservableObject {
   private func saveTVChannel() {
     let kinds = ["dissolve", "wipe", "slide_left", "slide_up", "fade"]
     let scenes: [[String: Any]] = tvScenes.enumerated().map { i, s in ["type": "tv", "source": s.text, "transition": i == 0 ? "cut" : kinds[i % kinds.count]] }
-    ShowLibrary.put(tvShowID, ["name": "TV: \(tvTopic)", "loop": true, "react": false, "scenes": scenes])
+    ShowLibrary.put(tvShowID, ["name": "Channel: \(tvTopic)", "loop": true, "react": false, "scenes": scenes])
     reloadShows()
   }
 
